@@ -1,0 +1,43 @@
+services:
+  api:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4000
+      TRUST_PROXY: "1"
+      DATABASE_PATH: /app/data/rebite.sqlite
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - database:/app/data
+      - uploads:/app/uploads
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      API_HOST: ${API_HOST:?Set API_HOST in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  database:
+  uploads:
+  certificates:
+  caddy_config:

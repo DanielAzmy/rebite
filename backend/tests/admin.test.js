@@ -1,0 +1,41 @@
+process.env.DATABASE_PATH=':memory:';
+const {test,after}=require('node:test');
+const assert=require('node:assert/strict');
+const request=require('supertest');
+const app=require('../src/app');
+const {tables,db}=require('../src/store');
+const {signAccess}=require('../src/middleware/auth');
+const admin={id:'admin',role:'admin',status:'active'};
+const customer={id:'customer',role:'customer',status:'active'};
+const provider={id:'provider',role:'provider',status:'pending_review'};
+for(const user of [admin,customer,provider])tables.users.set(user.id,user);
+const adminHeader={Authorization:`Bearer ${signAccess(admin)}`};
+const customerHeader={Authorization:`Bearer ${signAccess(customer)}`};
+test('admin reviews enforce roles, reasons, state transitions and protected admin accounts',async()=>{
+ const decide=(id,body,header=adminHeader)=>request(app).post(`/api/v1/admin/accounts/${id}/decisions`).set(header).send(body);
+ assert.equal((await decide('provider',{action:'approve'},customerHeader)).status,403);
+ assert.equal((await decide('admin',{action:'suspend',reason:'test'})).status,403);
+ assert.equal((await decide('provider',{action:'reject',reason:'   '})).status,422);
+ assert.equal((await decide('provider',{action:'approve'})).body.status,'active');
+ assert.equal((await decide('provider',{action:'approve'})).status,409);
+ assert.equal((await decide('provider',{action:'suspend',reason:'review'})).body.status,'suspended');
+ assert.equal((await decide('provider',{action:'reinstate'})).body.status,'active');
+ assert.equal(tables.reviews.size,3);
+});
+test('moderation hides meals, requires a reason and rejects expired restoration',async()=>{
+ tables.offers.set('meal',{id:'meal',status:'published',expires_at:Date.now()+60000,available_portions:2});
+ const moderate=body=>request(app).patch('/api/v1/admin/offers/meal').set(adminHeader).send(body);
+ assert.equal((await moderate({status:'hidden'})).status,422);
+ assert.equal((await moderate({status:'hidden',reason:'Review required'})).body.status,'hidden');
+ assert.equal((await moderate({status:'published'})).body.status,'published');
+ tables.offers.get('meal').expires_at=0;
+ assert.equal((await moderate({status:'published'})).status,409);
+});
+test('admin can inspect complaint messages and resolve them; customer cannot set status',async()=>{
+ const c=await request(app).post('/api/v1/complaints').set(customerHeader).send({subject:'Order issue',message:'Please check'});
+ const path=`/api/v1/complaints/${c.body.id}`;
+ assert.equal((await request(app).get(`${path}/messages`).set(adminHeader)).body.items[0].body,'Please check');
+ assert.equal((await request(app).patch(path).set(customerHeader).send({status:'resolved'})).status,403);
+ assert.equal((await request(app).patch(path).set(adminHeader).send({status:'resolved'})).body.status,'resolved');
+});
+after(()=>db.close());

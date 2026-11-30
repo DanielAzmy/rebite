@@ -1,0 +1,36 @@
+const router=require("express").Router();
+const {tables,id,values}=require("../store");
+const {auth,allow}=require("../middleware/auth");
+const err=(res,req,status,code,message)=>res.status(status).json({error:{code,message,request_id:req.id}});
+router.get("/admin/metrics",auth,allow("admin"),(req,res)=>{const orders=values("orders");res.json({users:tables.users.size,pending_providers:values("users").filter(u=>u.role==="provider"&&u.status==="pending_review").length,orders:orders.length,donations:orders.filter(o=>o.payment_status==="not_required").length,discounted_orders:orders.filter(o=>o.payment_status!=="not_required").length,sales_minor:orders.filter(o=>o.payment_status==="paid").reduce((s,o)=>s+o.total_minor,0),currency:"EGP"});});
+router.get("/admin/accounts",auth,allow("admin"),(req,res)=>res.json({items:values("users").filter(u=>(!req.query.role||u.role===req.query.role)&&(!req.query.status||u.status===req.query.status)).map(({password_hash,...u})=>u),next_cursor:null}));
+router.get("/admin/accounts/:id",auth,allow("admin"),(req,res)=>{const u=tables.users.get(req.params.id);if(!u)return err(res,req,404,"not_found","Account not found");const {password_hash,...safe}=u;res.json(safe);});
+router.post("/admin/accounts/:id/decisions",auth,allow("admin"),(req,res)=>{
+ const u=tables.users.get(req.params.id);if(!u)return err(res,req,404,"not_found","Account not found");
+ if(u.role==="admin")return err(res,req,403,"protected_account","Admin accounts cannot be changed through account review");
+ const {action}=req.body;const reason=typeof req.body.reason==="string"?req.body.reason.trim():"";
+ const states={approve:"active",reject:"rejected",suspend:"suspended",reinstate:"active"};
+ if(!Object.hasOwn(states,action))return err(res,req,422,"invalid_action","Unsupported decision");
+ if(["reject","suspend"].includes(action)&&!reason)return err(res,req,422,"validation_failed","reason is required");
+ const valid={approve:["pending_review"],reject:["pending_review"],suspend:["active"],reinstate:["suspended","rejected"]};
+ if(!valid[action].includes(u.status))return err(res,req,409,"invalid_transition","Account status changed; refresh before trying again");
+ u.status=states[action];const review_id=id("rev");tables.reviews.set(review_id,{review_id,user_id:u.id,action,reason,reviewer_id:req.user.id,at:new Date().toISOString()});
+ res.json({id:u.id,status:u.status,review_id});
+});
+router.post("/complaints",auth,(req,res)=>{const c={id:id("cmp"),user_id:req.user.id,subject:req.body.subject,message:req.body.message,order_id:req.body.order_id,status:"open",messages:[],created_at:new Date().toISOString()};if(!c.subject||!c.message)return err(res,req,422,"validation_failed","subject and message are required");c.messages.push({id:id("msg"),sender_id:req.user.id,body:c.message,at:c.created_at});tables.complaints.set(c.id,c);res.status(201).json({id:c.id,status:c.status});});
+router.get("/complaints",auth,(req,res)=>res.json({items:values("complaints").filter(c=>req.user.role==="admin"||c.user_id===req.user.id).map(({messages,...c})=>c),next_cursor:null}));
+router.get("/complaints/:id/messages",auth,(req,res)=>{const c=tables.complaints.get(req.params.id);if(!c||!(req.user.role==="admin"||c.user_id===req.user.id))return err(res,req,404,"not_found","Complaint not found");res.json({items:c.messages,next_cursor:null});});
+router.post("/complaints/:id/messages",auth,(req,res)=>{const c=tables.complaints.get(req.params.id);if(!c||!(req.user.role==="admin"||c.user_id===req.user.id))return err(res,req,404,"not_found","Complaint not found");const m={id:id("msg"),complaint_id:c.id,sender_id:req.user.id,body:req.body.body,at:new Date().toISOString()};if(!m.body)return err(res,req,422,"validation_failed","body is required");c.messages.push(m);res.status(201).json({id:m.id,complaint_id:c.id});});
+router.patch("/complaints/:id",auth,allow("admin"),(req,res)=>{const c=tables.complaints.get(req.params.id);if(!c)return err(res,req,404,"not_found","Complaint not found");if(!["open","in_progress","resolved","closed"].includes(req.body.status))return err(res,req,422,"invalid_status","Invalid complaint status");c.status=req.body.status;res.json(c);});
+router.get("/notifications",auth,(req,res)=>res.json({items:values("notifications").filter(n=>n.user_id===req.user.id),next_cursor:null}));
+router.patch("/notifications/:id",auth,(req,res)=>{const n=tables.notifications.get(req.params.id);if(!n||n.user_id!==req.user.id)return err(res,req,404,"not_found","Notification not found");n.read=!!req.body.read;res.status(204).end();});
+router.get("/admin/offers",auth,allow("admin"),(req,res)=>res.json({items:values("offers").filter(o=>!req.query.status||o.status===req.query.status),next_cursor:null}));
+router.patch("/admin/offers/:id",auth,allow("admin"),(req,res)=>{
+ const o=tables.offers.get(req.params.id);if(!o)return err(res,req,404,"not_found","Offer not found");
+ const status=req.body.status;const reason=typeof req.body.reason==="string"?req.body.reason.trim():"";
+ if(!["published","hidden","removed"].includes(status))return err(res,req,422,"invalid_status","Invalid offer status");
+ if(status!=="published"&&!reason)return err(res,req,422,"validation_failed","A moderation reason is required");
+ if(status==="published"&&o.expires_at<=Date.now())return err(res,req,409,"offer_expired","Expired offers cannot be published");
+ o.status=status;o.moderation_reason=reason;res.json(o);
+});
+module.exports=router;

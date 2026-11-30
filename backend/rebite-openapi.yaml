@@ -1,0 +1,1256 @@
+openapi: 3.1.0
+info:
+  title: ReBite Backend API
+  version: 1.0.0
+  description: Flutter integration contract based on the supplied ReBite Backend API Requirements. All example paths
+    are prefixed with /api/v1. Values explicitly described as proposed in the source remain subject to confirmation.
+    Unresolved product, security and payment decisions are listed in the project documentation.
+servers:
+- url: http://localhost:4000/api/v1
+  description: Local development server
+tags:
+- name: Identity & Registration
+  description: Registration, sessions, social sign-in and recovery
+- name: Meals & Favorites
+  description: Offer discovery, publishing and saved meals
+- name: Orders & Payments
+  description: Reservation, fulfillment, checkout and payment events
+- name: Administration & Support
+  description: Account review, complaints, notifications and moderation
+security:
+- BearerAuth: []
+paths:
+  /offers/{id}/availability:
+    post:
+      summary: Pause or resume an owned offer
+      tags: [Meals & Favorites]
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [published]
+              properties:
+                published: {type: boolean}
+      responses:
+        '200': {description: Availability updated}
+        '403': {description: Approved provider required}
+        '404': {description: Owned offer not found}
+        '409': {description: Expired or moderated offer cannot be resumed}
+        '422': {description: Invalid availability value}
+  /registration/options:
+    get:
+      summary: Get registration options
+      tags:
+      - Identity & Registration
+      description: Public dropdown IDs and Arabic labels, terms version and policy URLs.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      security: []
+  /registration/uploads:
+    post:
+      summary: Upload registration file
+      tags:
+      - Identity & Registration
+      description: 'Public, rate-limited multipart. First upload issues draft_token; later uploads and final registration
+        must use it. Max proposed size 5 MB. Logo: JPG/PNG; registration document: JPG/PNG/PDF.'
+      responses:
+        '201':
+          description: Uploaded file and registration draft token.
+        '413':
+          description: File too large
+        '415':
+          description: Unsupported media type
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - purpose
+              - file
+              properties:
+                purpose:
+                  type: string
+                  enum:
+                  - logo
+                  - registration_document
+                file:
+                  type: string
+                  format: binary
+      parameters:
+      - &id001
+        name: X-Registration-Draft
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Required after the first registration upload.
+  /auth/register:
+    post:
+      summary: Register account
+      tags:
+      - Identity & Registration
+      description: Submit once after the final registration screen. Commit user, role profile and file references
+        atomically. Provider/charity require a role-specific profile and draft header.
+      responses:
+        '201':
+          description: Account created; organization accounts may be pending_review.
+        '409':
+          description: email_in_use or phone_in_use
+        '422':
+          description: Validation or stale consent version
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationCommon'
+      parameters:
+      - *id001
+  /auth/login:
+    post:
+      summary: Sign in
+      tags:
+      - Identity & Registration
+      description: Returns tokens and account state for role-based navigation.
+      responses:
+        '200':
+          description: Session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: invalid_credentials
+        '403':
+          description: account_suspended
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+  /auth/refresh:
+    post:
+      summary: Refresh session
+      tags:
+      - Identity & Registration
+      description: Rotate both tokens. Reject expired or reused refresh tokens.
+      responses:
+        '200':
+          description: Rotated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Invalid, expired or reused refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - refresh_token
+              properties:
+                refresh_token:
+                  type: string
+  /auth/logout:
+    post:
+      summary: Sign out
+      tags:
+      - Identity & Registration
+      description: Revoke the session bound to the supplied refresh token.
+      responses:
+        '204':
+          description: Session revoked
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - refresh_token
+              properties:
+                refresh_token:
+                  type: string
+  /me:
+    get:
+      summary: Get current user
+      tags:
+      - Identity & Registration
+      description: Restore caller profile and review status.
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+    patch:
+      summary: Update current profile
+      tags:
+      - Identity & Registration
+      description: Update allowed profile fields only. Role, approval status and verified contact changes are excluded.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id002
+              type: object
+              additionalProperties: true
+  /auth/social:
+    post:
+      summary: Social sign-in
+      tags:
+      - Identity & Registration
+      description: Accept Google or Apple credential; verify issuer, audience, signature and expiry. Bind Apple
+        nonce. First-time users receive a one-use registration token.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - provider
+              - id_token
+              properties:
+                provider:
+                  type: string
+                  enum:
+                  - google
+                  - apple
+                id_token:
+                  type: string
+                nonce:
+                  type: string
+  /auth/recovery/challenges:
+    post:
+      summary: Start password recovery
+      tags:
+      - Identity & Registration
+      description: Accept email or phone. Return the same response shape for known and unknown accounts. Never return
+        the code.
+      responses:
+        '202':
+          description: Challenge accepted
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - identifier
+              properties:
+                identifier:
+                  type: string
+  /auth/recovery/challenges/{id}/resend:
+    post:
+      summary: Resend recovery code
+      tags:
+      - Identity & Registration
+      description: Invalidate old code, throttle repeats and return server timer values.
+      responses:
+        '202':
+          description: New challenge timer
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /auth/recovery/challenges/{id}/verify:
+    post:
+      summary: Verify recovery code
+      tags:
+      - Identity & Registration
+      description: Send code as a string to preserve leading zeroes. Successful verification issues a short-lived
+        reset-only token.
+      responses:
+        '200':
+          description: Reset token
+        '410':
+          description: challenge_expired
+        '422':
+          description: invalid_code
+        '429':
+          description: too_many_attempts
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              properties:
+                code:
+                  type: string
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /auth/recovery/reset:
+    post:
+      summary: Reset password
+      tags:
+      - Identity & Registration
+      description: Consume reset token once and revoke existing sessions.
+      responses:
+        '204':
+          description: Password reset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reset_token
+              - new_password
+              properties:
+                reset_token:
+                  type: string
+                new_password:
+                  type: string
+                  format: password
+  /offers:
+    get:
+      summary: Search offers
+      tags:
+      - Meals & Favorites
+      description: Active customer or charity. Search by q, type, city_id, category_id, provider_id and cursor.
+        Hide expired/exhausted listings.
+      responses:
+        '200':
+          description: Paged offers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedResponse'
+      parameters:
+      - &id003
+        $ref: '#/components/parameters/Cursor'
+      - &id004
+        $ref: '#/components/parameters/Limit'
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: type
+        in: query
+        schema:
+          type: string
+          enum:
+          - donation
+          - discounted
+      - name: city_id
+        in: query
+        schema:
+          type: string
+      - name: category_id
+        in: query
+        schema:
+          type: string
+      - name: provider_id
+        in: query
+        schema:
+          type: string
+    post:
+      summary: Publish offer
+      tags:
+      - Meals & Favorites
+      description: Approved provider only. Donation has zero price; discounted offer has positive price. Provider
+        owns edits.
+      responses:
+        '201':
+          description: Published offer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Offer'
+  /offers/{id}:
+    get:
+      summary: Get offer details
+      tags:
+      - Meals & Favorites
+      description: Detail includes pickup address, available portions, preparation/expiry times, fulfillment choices
+        and price per portion.
+      responses:
+        '200':
+          description: Offer detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    patch:
+      summary: Update or withdraw offer
+      tags:
+      - Meals & Favorites
+      description: Provider may edit own offer. Quantity cannot be reduced below already committed portions.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /media:
+    post:
+      summary: Upload meal photo
+      tags:
+      - Meals & Favorites
+      description: Authenticated multipart upload with purpose=meal_photo.
+      responses:
+        '201':
+          description: Uploaded media file_id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                purpose:
+                  type: string
+                  enum:
+                  - meal_photo
+                file:
+                  type: string
+                  format: binary
+  /me/offers:
+    get:
+      summary: List provider offers
+      tags:
+      - Meals & Favorites
+      description: Provider's own offers, including withdrawn and expired records.
+      responses:
+        '200':
+          description: Paged offers
+      parameters:
+      - *id003
+      - *id004
+      - name: status
+        in: query
+        schema:
+          type: string
+  /offer-options:
+    get:
+      summary: Get offer options
+      tags:
+      - Meals & Favorites
+      description: Searchable categories and supported dietary tags.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+  /me/favorites:
+    get:
+      summary: List favorites
+      tags:
+      - Meals & Favorites
+      description: Customer or charity saved meals.
+      responses:
+        '200':
+          description: Paged offers
+      parameters: &id006
+      - *id003
+      - *id004
+  /me/favorites/{id}:
+    put:
+      summary: Save favorite
+      tags:
+      - Meals & Favorites
+      description: Repeating a save is safe.
+      responses:
+        '204':
+          description: Saved
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    delete:
+      summary: Remove favorite
+      tags:
+      - Meals & Favorites
+      description: Repeating a removal is safe.
+      responses:
+        '204':
+          description: Removed
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /orders:
+    post:
+      summary: Create order / reserve portions
+      tags:
+      - Orders & Payments
+      description: Customer or charity. Reserve inventory atomically; server computes and snapshots prices. Delivery
+        requires delivery_address. Donation uses payment_method=none. Require Idempotency-Key.
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '409':
+          description: insufficient_stock or offer_expired
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+      parameters:
+      - &id005
+        name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Same actor/key/payload returns original result; different payload with same key returns 409.
+    get:
+      summary: List orders
+      tags:
+      - Orders & Payments
+      description: Scope by signed-in actor. Customers/charities see own orders; providers see requests for own
+        listings.
+      responses:
+        '200':
+          description: Paged orders
+      parameters:
+      - *id003
+      - *id004
+      - name: status
+        in: query
+        schema:
+          type: string
+  /orders/{id}:
+    get:
+      summary: Get order details
+      tags:
+      - Orders & Payments
+      description: Includes meal, amounts, fulfillment address, payment state and timestamped history.
+      responses:
+        '200':
+          description: Order detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /orders/{id}/transitions:
+    post:
+      summary: Transition order
+      tags:
+      - Orders & Payments
+      description: 'Provider accepts/rejects requested order and marks accepted order ready. Delivery: ready → out_for_delivery
+        → completed. Pickup: ready → completed. Requester cancellation is allowed only during the agreed window.'
+      responses:
+        '200':
+          description: Updated order state
+        '409':
+          description: invalid_transition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              - expected_status
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - accept
+                  - reject
+                  - mark_ready
+                  - dispatch
+                  - complete
+                  - cancel
+                expected_status:
+                  type: string
+                reason:
+                  type: string
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /orders/{id}/payments:
+    post:
+      summary: Create online checkout
+      tags:
+      - Orders & Payments
+      description: Purchaser only. Online orders only; cash and zero-value donations bypass checkout. Reuse pending
+        attempt on retry; amount is calculated from order.
+      responses:
+        '201':
+          description: Checkout session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - method
+              properties:
+                method:
+                  type: string
+                  enum:
+                  - online
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - *id005
+  /payments/{id}:
+    get:
+      summary: Get payment status
+      tags:
+      - Orders & Payments
+      description: Purchaser only. Flutter must read authoritative payment status and order ID after checkout return.
+      responses:
+        '200':
+          description: Payment status and retry eligibility
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /payments/webhooks/{gateway}:
+    post:
+      summary: Receive payment gateway webhook
+      tags:
+      - Orders & Payments
+      description: Gateway-only. Verify signature against raw payload, deduplicate event IDs and reconcile amount/currency.
+        Keep payment and fulfillment statuses distinct.
+      responses:
+        '204':
+          description: Event durably processed or deduplicated
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id002
+      parameters:
+      - name: gateway
+        in: path
+        required: true
+        schema:
+          type: string
+  /payment-methods:
+    get:
+      summary: List enabled payment methods
+      tags:
+      - Orders & Payments
+      description: Authenticated. Return methods enabled for the order.
+      responses:
+        '200':
+          description: Available methods
+      parameters:
+      - name: order_id
+        in: query
+        required: true
+        schema:
+          type: string
+  /admin/metrics:
+    get:
+      summary: Get dashboard metrics
+      tags:
+      - Administration & Support
+      description: Admin only. UTC date filters. Sales definition must be approved by finance; return counts separately
+        from money.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+  /admin/accounts:
+    get:
+      summary: List accounts
+      tags:
+      - Administration & Support
+      description: Admin only. Filter by role/status; paginated.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      parameters:
+      - *id003
+      - *id004
+      - name: role
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+  /admin/accounts/{id}:
+    get:
+      summary: Get account review details
+      tags:
+      - Administration & Support
+      description: Admin only. Include submitted profile and short-lived document access URLs.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /admin/accounts/{id}/decisions:
+    post:
+      summary: Decide account review
+      tags:
+      - Administration & Support
+      description: Admin only. Approve, reject, suspend or reinstate from permitted prior states. Rejection/suspension
+        requires reason; record reviewer and timestamp.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - approve
+                  - reject
+                  - suspend
+                  - reinstate
+                reason:
+                  type: string
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /complaints:
+    post:
+      summary: Submit complaint
+      tags:
+      - Administration & Support
+      description: Any signed-in user. Complaint may reference an order.
+      responses:
+        '201':
+          description: Complaint thread created
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - subject
+              - message
+              properties:
+                subject:
+                  type: string
+                message:
+                  type: string
+                order_id:
+                  type: string
+    get:
+      summary: List complaint threads
+      tags:
+      - Administration & Support
+      description: Users see own threads; admins may search/filter the queue.
+      responses:
+        '200':
+          description: Paged complaint threads
+      parameters:
+      - *id003
+      - *id004
+      - name: status
+        in: query
+        schema:
+          type: string
+  /complaints/{id}/messages:
+    get:
+      summary: List complaint messages
+      tags:
+      - Administration & Support
+      description: Restrict messages to authorized thread participants.
+      responses:
+        '200':
+          description: Paged messages
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 20
+          maximum: 100
+    post:
+      summary: Send complaint message
+      tags:
+      - Administration & Support
+      description: Only authorized thread participants.
+      responses:
+        '201':
+          description: Message created
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - body
+              properties:
+                body:
+                  type: string
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /complaints/{id}:
+    patch:
+      summary: Update complaint status
+      tags:
+      - Administration & Support
+      description: Admin only.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - open
+                  - resolved
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /notifications:
+    get:
+      summary: List notifications
+      tags:
+      - Administration & Support
+      description: Notifications belong to the recipient.
+      responses:
+        '200':
+          description: Paged recipient notifications
+      parameters: *id006
+  /notifications/{id}:
+    patch:
+      summary: Mark notification read
+      tags:
+      - Administration & Support
+      description: Recipient-owned notification.
+      responses:
+        '204':
+          description: Updated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - read
+              properties:
+                read:
+                  type: boolean
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+  /admin/offers:
+    get:
+      summary: List offers for moderation
+      tags:
+      - Administration & Support
+      description: Admin only.
+      responses:
+        '200':
+          description: Paged offers
+      parameters:
+      - *id003
+      - *id004
+      - name: status
+        in: query
+        schema:
+          type: string
+  /admin/offers/{id}:
+    patch:
+      summary: Moderate offer
+      tags:
+      - Administration & Support
+      description: Admin only. Store an audit reason.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - status
+              - reason
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - withdrawn
+                reason:
+                  type: string
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Opaque pagination cursor.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          - request_id
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            fields:
+              type: object
+              additionalProperties:
+                type: array
+                items:
+                  type: string
+            request_id:
+              type: string
+    PagedResponse:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items: {}
+        next_cursor:
+          type:
+          - string
+          - 'null'
+          description: Null or omitted on the final page.
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        full_name:
+          type: string
+        role:
+          type: string
+          enum:
+          - customer
+          - charity
+          - provider
+          - admin
+        status:
+          type: string
+          enum:
+          - active
+          - pending_review
+          - rejected
+          - suspended
+        city_id:
+          type: string
+    Session:
+      type: object
+      required:
+      - access_token
+      - refresh_token
+      - token_type
+      - expires_in
+      - user
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          example: 900
+        user:
+          $ref: '#/components/schemas/User'
+    RegistrationCommon:
+      type: object
+      required:
+      - full_name
+      - email
+      - phone
+      - password
+      - role
+      - accepted_terms_version
+      properties:
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          description: Normalize to E.164.
+        password:
+          type: string
+          format: password
+        role:
+          type: string
+          enum:
+          - customer
+          - provider
+          - charity
+        accepted_terms_version:
+          type: string
+        city_id:
+          type: string
+          description: Required for customer; organization roles place city_id inside profile.
+        profile:
+          type: object
+          description: Required for provider and charity; see role-specific profile examples.
+    Offer:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum:
+          - donation
+          - discounted
+        status:
+          type: string
+        total_portions:
+          type: integer
+        available_portions:
+          type: integer
+        unit_price_minor:
+          type: integer
+          minimum: 0
+        currency:
+          type: string
+          example: EGP
+        provider_id:
+          type: string
+        category_id:
+          type: string
+        city_id:
+          type: string
+        pickup_address:
+          type: string
+        prepared_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        fulfillment:
+          type: array
+          items:
+            type: string
+            enum:
+            - pickup
+            - delivery
+    OrderCreate:
+      type: object
+      required:
+      - offer_id
+      - quantity
+      - fulfillment
+      - payment_method
+      properties:
+        offer_id:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        fulfillment:
+          type: string
+          enum:
+          - pickup
+          - delivery
+        delivery_address:
+          type: string
+        payment_method:
+          type: string
+          enum:
+          - none
+          - cash
+          - online
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        offer_id:
+          type: string
+        quantity:
+          type: integer
+        status:
+          type: string
+        subtotal_minor:
+          type: integer
+        delivery_fee_minor:
+          type: integer
+        total_minor:
+          type: integer
+        currency:
+          type: string
+        payment_status:
+          type: string
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                type: string
+              at:
+                type: string
+                format: date-time
+    IdempotencyKey:
+      type: string
+      description: Required for order creation, payment creation and refund-triggering cancellations.
+  responses:
+    StandardError:
+      description: Standard API error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
