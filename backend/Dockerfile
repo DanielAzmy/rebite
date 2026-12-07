@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY src ./src
+COPY public ./public
 COPY scripts ./scripts
 COPY rebite-openapi.yaml ./
 RUN mkdir -p /app/data /app/uploads && chown -R node:node /app

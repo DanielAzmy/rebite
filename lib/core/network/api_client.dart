@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -19,9 +19,7 @@ class ApiClient {
   static String get configuredUrl =>
       const String.fromEnvironment('REBITE_API_URL').isNotEmpty
       ? const String.fromEnvironment('REBITE_API_URL')
-      : (!kIsWeb && defaultTargetPlatform == TargetPlatform.android
-            ? 'http://10.0.2.2:4000/api/v1'
-            : 'http://localhost:4000/api/v1');
+      : 'https://rebite-api.onrender.com/api/v1';
   final http.Client client;
   final String baseUrl;
   // Free Render services need time to start after inactivity.
@@ -175,16 +173,25 @@ class ApiClient {
     String purpose, {
     String? draft,
     bool mealPhoto = false,
+    bool profilePhoto = false,
   }) async {
     if (bytes.length > 5 * 1024 * 1024) {
       throw const ApiException('الحد الأقصى للملف 5 ميجابايت.');
     }
-    if (mealPhoto) await request('GET', '/me');
+    if (mealPhoto || profilePhoto) await request('GET', '/me');
     final req = http.MultipartRequest(
       'POST',
-      Uri.parse('$baseUrl${mealPhoto ? '/media' : '/registration/uploads'}'),
+      Uri.parse(
+        '$baseUrl${profilePhoto
+            ? '/me/photo'
+            : mealPhoto
+            ? '/media'
+            : '/registration/uploads'}',
+      ),
     );
-    if (mealPhoto) req.headers['Authorization'] = 'Bearer $accessToken';
+    if (mealPhoto || profilePhoto) {
+      req.headers['Authorization'] = 'Bearer $accessToken';
+    }
     req.fields['purpose'] = purpose;
     if (draft != null) req.headers['X-Registration-Draft'] = draft;
     final ext = filename.split('.').last.toLowerCase();
@@ -205,11 +212,13 @@ class ApiClient {
     try {
       return decode(
         await http.Response.fromStream(
-          await client.send(req).timeout(
-            requestTimeout < const Duration(seconds: 30)
-                ? const Duration(seconds: 30)
-                : requestTimeout,
-          ),
+          await client
+              .send(req)
+              .timeout(
+                requestTimeout < const Duration(seconds: 30)
+                    ? const Duration(seconds: 30)
+                    : requestTimeout,
+              ),
         ),
       );
     } on TimeoutException {

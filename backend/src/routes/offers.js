@@ -16,7 +16,7 @@ function verifyUpload(req,res,next) {
  const bytes = Buffer.alloc(8);
  try { fs.readSync(fd, bytes, 0, 8, 0); } finally { fs.closeSync(fd); }
  const valid = req.file.mimetype === "image/jpeg" ? bytes.subarray(0,3).equals(Buffer.from([255,216,255])) : req.file.mimetype === "image/png" ? bytes.equals(Buffer.from([137,80,78,71,13,10,26,10])) : bytes.subarray(0,5).toString() === "%PDF-";
- if (!valid || (req.path === "/media" && req.file.mimetype === "application/pdf")) {
+ if (!valid || (["/media", "/me/photo"].includes(req.path) && req.file.mimetype === "application/pdf")) {
   fs.unlinkSync(req.file.path);
   return res.status(415).json({error:{code:"unsupported_media_type",message:"File content must match an accepted image/document type",request_id:req.id}});
  }
@@ -39,7 +39,7 @@ function fileLocation(file) { return file.storage_key ? {storage_key:file.storag
 router.get("/media/:id",auth,async(req,res,next)=>{
  try {
  const file=tables.uploads.get(req.params.id);
- if(!file || file.purpose!=="meal_photo")return res.status(404).json({error:{code:"not_found",message:"Image not found",request_id:req.id}});
+ if(!file || !(file.purpose==="meal_photo" || file.purpose==="profile_photo" && file.owner_id===req.user.id))return res.status(404).json({error:{code:"not_found",message:"Image not found",request_id:req.id}});
  if(file.storage_key) {
   const response=await require('../cloud').cloudRequest(`/storage/v1/object/authenticated/rebite-private/${encodeURIComponent(file.storage_key)}`);
   return res.type(file.mimetype).send(Buffer.from(await response.arrayBuffer()));
@@ -47,6 +47,14 @@ router.get("/media/:id",auth,async(req,res,next)=>{
  res.type(file.mimetype).sendFile(path.resolve(file.path));
  } catch(error) { next(error); }
 });
+router.post("/me/photo",auth,upload.single("file"),verifyUpload,persistUpload,(req,res)=>{
+ if(!req.file)return res.status(400).json({error:{code:"file_required",message:"file is required"}});
+ const file_id=id("avatar");
+ tables.uploads.set(file_id,{file_id,owner_id:req.user.id,purpose:"profile_photo",...fileLocation(req.file),mimetype:req.file.mimetype});
+ req.user.photo_file_id=file_id;
+ res.status(201).json({file_id});
+});
+router.delete("/me/photo",auth,(req,res)=>{delete req.user.photo_file_id;res.status(204).end();});
 router.post("/registration/uploads",upload.single("file"),verifyUpload,persistUpload,(req,res)=>{
   if(!req.file) return res.status(400).json({error:{code:"file_required",message:"file is required",request_id:req.id}});
   const file_id=id("file"), draft_token=req.headers["x-registration-draft"]||id("draft");
@@ -59,7 +67,7 @@ router.post("/media",auth,allow("provider"),upload.single("file"),verifyUpload,p
   res.status(201).json({file_id,url:`/api/v1/media/${file_id}`});
 });
 router.get("/offers",auth,allow("customer","charity"),(req,res)=>{
-  let list=values("offers").filter(o=>o.status==="published" && o.expires_at>Date.now() && o.available_portions>0);
+  let list=values("offers").filter(o=>o.status==="published" && o.expires_at>Date.now() && o.available_portions>0 && tables.users.get(o.provider_id)?.status==="active");
   for(const k of ["type","city_id","category_id","provider_id"]) if(req.query[k]) list=list.filter(o=>o[k]===req.query[k]);
   if(req.query.q) list=list.filter(o=>o.title.toLowerCase().includes(String(req.query.q).toLowerCase()));
   res.json({items:list.slice(0,Math.min(100,Math.max(1,Number(req.query.limit)||20))).map(o=>({...o,provider_name:tables.users.get(o.provider_id)?.profile?.name || tables.users.get(o.provider_id)?.full_name})),next_cursor:null});

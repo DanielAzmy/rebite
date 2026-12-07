@@ -64,12 +64,14 @@ class AdminSnapshot {
     required this.orders,
     required this.complaints,
     required this.sales,
+    this.reviews = const [],
   });
   final List<AdminAccount> accounts;
   final List<ModeratedOffer> offers;
   final List<Order> orders;
   final List<AdminComplaint> complaints;
   final num sales;
+  final List<AccountReview> reviews;
   int get pending =>
       accounts.where((a) => a.account.status == 'pending_review').length;
   int get activeOffers => offers
@@ -86,4 +88,17 @@ abstract interface class AdminRepository {
   Future<void> moderate(String id, bool visible, String reason);
   Future<void> setComplaintStatus(String id, String status);
   Future<List<ComplaintMessage>> messages(String complaintId);
+  Future<void> reply(String complaintId, String body);
+}
+
+class AccountReview {
+  const AccountReview(
+    this.account,
+    this.reviewer,
+    this.action,
+    this.reason,
+    this.at,
+  );
+  final String account, reviewer, action, reason;
+  final DateTime at;
 }

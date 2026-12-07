@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import '../features/auth/presentation/login_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import '../features/onboarding/presentation/welcome_screen.dart';
@@ -59,7 +61,9 @@ class _ReBiteAppState extends State<ReBiteApp> {
           ),
         ),
       ),
-      home: WelcomeScreen(previewHome: widget.previewHome),
+      home: kIsWeb && !widget.previewHome
+          ? const LoginScreen()
+          : WelcomeScreen(previewHome: widget.previewHome),
     ),
   );
 }

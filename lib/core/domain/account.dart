@@ -22,8 +22,24 @@ class Order {
     required this.quantity,
     required this.total,
     required this.fulfillment,
+    this.address = '',
+    this.customerName = '',
+    this.customerPhone = '',
+    this.paymentStatus = '',
   });
   final String id, title, status, fulfillment;
+  final String address, customerName, customerPhone, paymentStatus;
+  String get statusLabel =>
+      const {
+        'requested': 'طلب جديد',
+        'accepted': 'مقبول',
+        'ready': 'جاهز',
+        'out_for_delivery': 'في الطريق',
+        'completed': 'مكتمل',
+        'cancelled': 'ملغي',
+        'rejected': 'مرفوض',
+      }[status] ??
+      status;
   final int quantity;
   final num total;
   bool get canCancel => ['requested', 'accepted'].contains(status);

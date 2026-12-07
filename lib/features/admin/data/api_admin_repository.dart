@@ -13,6 +13,7 @@ class ApiAdminRepository implements AdminRepository {
       _api.request('GET', '/orders'),
       _api.request('GET', '/complaints'),
       _api.request('GET', '/admin/metrics'),
+      _api.request('GET', '/admin/reviews'),
     ]);
     final accounts = [
       for (final json in data[0]['items'] as List)
@@ -32,6 +33,16 @@ class ApiAdminRepository implements AdminRepository {
     };
     return AdminSnapshot(
       accounts: accounts,
+      reviews: [
+        for (final r in data[5]['items'] as List)
+          AccountReview(
+            r['account_name'] ?? r['user_id'],
+            r['reviewer_name'] ?? r['reviewer_id'],
+            r['action'],
+            r['reason'] ?? '',
+            DateTime.parse(r['at']).toLocal(),
+          ),
+      ],
       offers: [
         for (final json in data[1]['items'] as List)
           ModeratedOffer(
@@ -106,4 +117,12 @@ class ApiAdminRepository implements AdminRepository {
             ),
         ];
       });
+  @override
+  Future<void> reply(String complaintId, String body) => domainCall(() async {
+    await _api.request(
+      'POST',
+      '/complaints/$complaintId/messages',
+      body: {'body': body.trim()},
+    );
+  });
 }

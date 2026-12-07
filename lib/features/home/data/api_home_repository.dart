@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:convert';
 import '../../../core/network/api_client.dart';
 import '../domain/home_catalog.dart';
 import '../domain/customer_repository.dart';
@@ -96,8 +97,19 @@ class ApiHomeRepository implements CustomerRepository {
   });
 
   @override
-  Future<void> reserve(HomeMeal meal) => domainCall(() async {
-    final key = _keys.putIfAbsent(meal.id, ApiClient.newKey);
+  Future<void> reserve(
+    HomeMeal meal, {
+    int quantity = 1,
+    String fulfillment = 'pickup',
+    String? address,
+  }) => domainCall(() async {
+    final selection = jsonEncode([
+      meal.id,
+      quantity,
+      fulfillment,
+      address?.trim(),
+    ]);
+    final key = _keys.putIfAbsent(selection, ApiClient.newKey);
     try {
       await _api.request(
         'POST',
@@ -105,14 +117,15 @@ class ApiHomeRepository implements CustomerRepository {
         idempotencyKey: key,
         body: {
           'offer_id': meal.id,
-          'quantity': 1,
-          'fulfillment': 'pickup',
+          'quantity': quantity,
+          'fulfillment': fulfillment,
+          if (fulfillment == 'delivery') 'delivery_address': address?.trim(),
           'payment_method': meal.donation ? 'none' : 'cash',
         },
       );
-      _keys.remove(meal.id);
+      _keys.remove(selection);
     } on ApiException catch (e) {
-      if (e.status >= 400 && e.status < 500) _keys.remove(meal.id);
+      if (e.status >= 400 && e.status < 500) _keys.remove(selection);
       rethrow;
     }
   });

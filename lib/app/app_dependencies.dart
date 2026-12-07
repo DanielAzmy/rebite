@@ -1,3 +1,4 @@
+import '../features/profile/domain/profile_repository.dart';
 import 'package:flutter/widgets.dart';
 import '../features/admin/domain/admin_repository.dart';
 import '../features/auth/domain/auth_repository.dart';
@@ -12,7 +13,9 @@ class AppDependencies {
     required this.customer,
     required this.account,
     required this.preview,
+    this.profile,
   });
+  final ProfileRepository? profile;
   final HomeRepository preview;
   final AdminRepository admin;
   final AuthRepository auth;

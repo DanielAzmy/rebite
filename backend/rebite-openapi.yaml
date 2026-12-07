@@ -994,6 +994,52 @@ paths:
                   type: string
       parameters:
       - $ref: '#/components/parameters/ResourceId'
+  /me/photo:
+    post:
+      tags: [Profile]
+      summary: Upload or replace the current account profile photo
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: Profile photo stored; response contains file_id}
+        '415': {description: Only PNG and JPEG images accepted}
+    delete:
+      tags: [Profile]
+      summary: Remove the current account profile photo association
+      responses:
+        '204': {description: Profile photo removed}
+  /me/password:
+    post:
+      tags: [Profile]
+      summary: Change password and invalidate all existing sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string, format: password}
+                new_password: {type: string, format: password, minLength: 10, maxLength: 72}
+      responses:
+        '204': {description: Password changed; sign in again}
+        '403': {description: Current password incorrect}
+  /admin/reviews:
+    get:
+      tags: [Admin]
+      summary: Read account decision audit history (admin only)
+      responses:
+        '200': {description: Account decisions with reviewer and timestamp}
+        '403': {description: Admin role required}
+
 components:
   securitySchemes:
     BearerAuth:

@@ -311,72 +311,131 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Future<void> complaintDetails(AdminComplaint complaint) async {
-    final messages = model.messages(complaint.id);
+    final reply = TextEditingController();
+    var messages = model.messages(complaint.id);
+    bool sending = false;
+    String? error;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(ctx).height * .7,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  complaint.subject,
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-                Text(complaint.user),
-                const Divider(),
-                Expanded(
-                  child: FutureBuilder<List<ComplaintMessage>>(
-                    future: messages,
-                    builder: (_, snapshot) {
-                      if (snapshot.hasError) {
-                        return Center(child: Text('${snapshot.error}'));
-                      }
-                      if (!snapshot.hasData) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      return ListView(
-                        children: [
-                          for (final message in snapshot.requireData)
-                            Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(message.body),
-                                    Text(
-                                      '${message.at.day}/${message.at.month}/${message.at.year}',
-                                      style: const TextStyle(
-                                        color: Colors.grey,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              MediaQuery.viewInsetsOf(ctx).bottom + 20,
+            ),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * .65,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    complaint.subject,
+                    style: Theme.of(ctx).textTheme.titleLarge,
+                  ),
+                  Text(complaint.user),
+                  Expanded(
+                    child: FutureBuilder<List<ComplaintMessage>>(
+                      future: messages,
+                      builder: (_, s) {
+                        if (s.hasError) {
+                          return Center(
+                            child: TextButton(
+                              onPressed: () => update(
+                                () => messages = model.messages(complaint.id),
+                              ),
+                              child: const Text('إعادة المحاولة'),
+                            ),
+                          );
+                        }
+                        if (!s.hasData) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        return ListView(
+                          children: [
+                            for (final m in s.requireData)
+                              Card(
+                                child: ListTile(
+                                  title: Text(m.body),
+                                  subtitle: Text(
+                                    '${m.at.day}/${m.at.month}/${m.at.year} · ${m.at.hour}:${m.at.minute.toString().padLeft(2, '0')}',
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
-                      );
-                    },
+                          ],
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                  if (error != null)
+                    Text(
+                      error!,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                    ),
+                  TextField(
+                    controller: reply,
+                    enabled: !sending,
+                    maxLength: 5000,
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'الرد على الشكوى',
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: sending
+                        ? null
+                        : () async {
+                            update(() => sending = true);
+                            final ok = await model.reply(
+                              complaint.id,
+                              reply.text,
+                            );
+                            if (!ctx.mounted) return;
+                            update(() {
+                              sending = false;
+                              error = ok == true ? null : model.error;
+                              if (ok == true) {
+                                reply.clear();
+                                messages = model.messages(complaint.id);
+                              }
+                            });
+                          },
+                    child: Text(sending ? 'جارٍ الإرسال...' : 'إرسال الرد'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
+    reply.dispose();
   }
 
   List<Widget> content(AdminSnapshot snapshot) {
     if (section == 0) {
       return [
+        ExpansionTile(
+          title: const Text('سجل قرارات الحسابات'),
+          children: [
+            if (snapshot.reviews.isEmpty)
+              const ListTile(title: Text('لا توجد قرارات بعد')),
+            for (final review in snapshot.reviews.reversed)
+              ListTile(
+                title: Text('${label(review.action)} · ${review.account}'),
+                subtitle: Text(
+                  '${review.reason}\n${review.reviewer} · ${review.at.toString().substring(0, 16)}',
+                ),
+              ),
+          ],
+        ),
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(

@@ -17,6 +17,10 @@ Order orderFromJson(Map<String, dynamic> json) => Order(
   quantity: json['quantity'] as int,
   total: (json['total_minor'] as num) / 100,
   fulfillment: json['fulfillment'] as String,
+  address: json['delivery_address'] as String? ?? '',
+  customerName: json['customer_name'] as String? ?? '',
+  customerPhone: json['customer_phone'] as String? ?? '',
+  paymentStatus: json['payment_status'] as String? ?? '',
 );
 Future<T> domainCall<T>(Future<T> Function() action) async {
   try {

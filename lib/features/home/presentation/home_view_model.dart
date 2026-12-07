@@ -13,7 +13,17 @@ class HomeViewModel extends ActionModel {
   Future<HomeCatalog> load() => _repository.load();
   Future<void> favorite(HomeMeal meal, bool save) =>
       _repository.favorite(meal, save);
-  Future<void> reserve(HomeMeal meal) => _repository.reserve(meal);
+  Future<void> reserve(
+    HomeMeal meal, {
+    int quantity = 1,
+    String fulfillment = 'pickup',
+    String? address,
+  }) => _repository.reserve(
+    meal,
+    quantity: quantity,
+    fulfillment: fulfillment,
+    address: address,
+  );
   Future<void> cancel(Order order) => _repository.cancel(order);
   Future<void> logout() => _repository.logout();
   Future<bool?> perform(Future<void> Function() action) => run(() async {

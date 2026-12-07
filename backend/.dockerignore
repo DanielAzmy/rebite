@@ -6,3 +6,6 @@
 !scripts/
 !scripts/**
 !rebite-openapi.yaml
+
+!public/
+!public/**

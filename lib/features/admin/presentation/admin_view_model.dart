@@ -36,4 +36,11 @@ class AdminViewModel extends ActionModel {
       });
   Future<List<ComplaintMessage>> messages(String id) =>
       _repository.messages(id);
+  Future<bool?> reply(String id, String body) => run(() async {
+    if (body.trim().isEmpty || body.trim().length > 5000) {
+      throw const AppFailure('اكتب رسالة لا تتجاوز 5000 حرف.');
+    }
+    await _repository.reply(id, body.trim());
+    return true;
+  });
 }

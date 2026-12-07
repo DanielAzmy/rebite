@@ -1,3 +1,4 @@
+import '../../profile/presentation/profile_screen.dart';
 import 'package:flutter/material.dart';
 import '../../../app/app_dependencies.dart';
 import '../domain/account_repository.dart';
@@ -49,6 +50,21 @@ class _RoleHomeState extends State<RoleHome> {
     appBar: AppBar(
       title: const Text('لوحة التحكم'),
       actions: [
+        if (AppScope.of(context).profile != null)
+          IconButton(
+            tooltip: 'الملف الشخصي',
+            icon: const Icon(Icons.person_outline),
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      ProfileScreen(repository: AppScope.of(context).profile!),
+                ),
+              );
+              if (mounted) reload();
+            },
+          ),
         IconButton(onPressed: reload, icon: const Icon(Icons.refresh)),
         IconButton(
           onPressed: () async {

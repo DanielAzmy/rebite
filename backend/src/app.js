@@ -24,7 +24,18 @@ app.use("/api/v1/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standa
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi));
 app.get("/health", (_req, res) => res.json({ status: "ok", service: "rebite-api" }));
 app.get("/openapi.json", (_req, res) => res.json(openapi));
-app.get("/", (_req, res) => res.redirect("/docs"));
+// The dashboard is served alongside the API; no cross-origin credentials are needed.
+const webRoot = path.join(__dirname, '../public');
+const webPolicy = helmet.contentSecurityPolicy({directives:{
+  "script-src":["'self'","'wasm-unsafe-eval'"],
+  "connect-src":["'self'","https://fonts.gstatic.com"],
+  "font-src":["'self'","data:","https://fonts.gstatic.com"],
+  "img-src":["'self'","data:","blob:"],
+  "worker-src":["'self'","blob:"],
+  "upgrade-insecure-requests":null,
+}});
+app.use('/dashboard', webPolicy, express.static(webRoot, {maxAge:0}));
+app.get("/", (_req, res) => res.redirect(fs.existsSync(path.join(webRoot,'index.html')) ? "/dashboard/" : "/docs"));
 app.use(require('./store').cloudMiddleware);
 app.use((req, res, next) => {
   if (require('./store').cloud) return next();

@@ -6,6 +6,8 @@ import 'package:rebite/features/admin/presentation/admin_dashboard.dart';
 import 'package:rebite/features/admin/presentation/admin_view_model.dart';
 
 class FakeAdminRepository implements AdminRepository {
+  @override
+  Future<void> reply(String id, String body) async {}
   int decisions = 0;
   String? lastAction, lastReason;
   final pending = const AdminAccount(

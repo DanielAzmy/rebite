@@ -62,7 +62,19 @@ router.patch("/me",auth,(req,res)=>{
   const parsed = z.object({full_name:z.string().trim().min(2),city_id:z.string().min(1),address:z.string().max(1000),description:z.string().max(2000)}).partial().strict().safeParse(req.body);
   if (!parsed.success) return res.status(422).json({error:{code:"validation_failed",message:"Invalid profile fields",request_id:req.id}});
   Object.assign(req.user, parsed.data);
+  if(req.user.profile && req.user.role!=="customer") {for(const key of ["address","description","city_id"])if(parsed.data[key]!==undefined)req.user.profile[key]=parsed.data[key];}
   res.json(publicUser(req.user));
+});
+router.post("/me/password",auth,require("express-rate-limit")({windowMs:15*60*1000,limit:10}),async(req,res,next)=>{
+ try {
+  const parsed=z.object({current_password:z.string().min(1),new_password:z.string().min(10).max(72)}).safeParse(req.body);
+  if(!parsed.success || Buffer.byteLength(parsed.data.new_password,"utf8")>72)return res.status(422).json({error:{code:"validation_failed",message:"New password must contain at least 10 characters and at most 72 UTF-8 bytes"}});
+  if(!await bcrypt.compare(parsed.data.current_password,req.user.password_hash))return res.status(403).json({error:{code:"invalid_credentials",message:"Current password is incorrect"}});
+  req.user.password_hash=await bcrypt.hash(parsed.data.new_password,12);
+  req.user.token_version=(req.user.token_version||0)+1;
+  for(const [key,userId] of tables.refreshTokens)if(userId===req.user.id)tables.refreshTokens.delete(key);
+  res.status(204).end();
+ }catch(error){next(error);}
 });
 router.post("/auth/social",(_req,res)=>res.status(501).json({error:{code:"integration_required",message:"Configure Google/Apple issuer, audience, signature and nonce verification before enabling social sign-in."}}));
 router.post(["/auth/recovery/challenges", "/auth/recovery/challenges/:id/resend", "/auth/recovery/challenges/:id/verify", "/auth/recovery/reset"], (_req,res) => res.status(501).json({error:{code:"recovery_not_configured",message:"Email/SMS recovery is not configured locally."}}));

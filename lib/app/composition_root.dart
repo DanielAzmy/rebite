@@ -1,3 +1,4 @@
+import '../features/profile/data/api_profile_repository.dart';
 import '../core/network/api_client.dart';
 import '../features/auth/data/api_auth_repository.dart';
 import '../features/home/data/api_home_repository.dart';
@@ -10,6 +11,7 @@ AppDependencies createDependencies() {
   final api = ApiClient();
   return AppDependencies(
     preview: const MockHomeRepository(),
+    profile: ApiProfileRepository(api),
     auth: ApiAuthRepository(api),
     admin: ApiAdminRepository(api),
     customer: ApiHomeRepository(api),

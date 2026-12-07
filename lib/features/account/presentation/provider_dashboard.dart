@@ -249,6 +249,27 @@ class _ProviderDashboardState extends State<ProviderDashboard> {
                               '${order.quantity} وجبات · ${order.total} ج.م',
                             ),
                             Text(labels[order.status] ?? order.status),
+                            Text(
+                              'الكمية: ${order.quantity} · الإجمالي: ${order.total} ج.م',
+                            ),
+                            Text(
+                              order.fulfillment == 'delivery'
+                                  ? 'توصيل: ${order.address}'
+                                  : 'استلام من الفرع',
+                            ),
+                            if (order.customerName.isNotEmpty)
+                              Text('العميل: ${order.customerName}'),
+                            if (order.customerPhone.isNotEmpty)
+                              SelectableText(
+                                'هاتف العميل: ${order.customerPhone}',
+                              ),
+                            Text(
+                              order.paymentStatus == 'paid'
+                                  ? 'تم الدفع'
+                                  : order.paymentStatus == 'not_required'
+                                  ? 'تبرع مجاني'
+                                  : 'يُحصّل نقداً عند التسليم',
+                            ),
                             Wrap(
                               spacing: 8,
                               children: [

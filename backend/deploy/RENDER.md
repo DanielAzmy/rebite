@@ -45,3 +45,27 @@ Supabase may pause after seven days of low activity. Free quotas and availabilit
 https://render.com/docs/free and https://supabase.com/pricing.
 This setup does not promise uninterrupted production hosting. Password recovery, social login,
 and online payments remain unconfigured as documented in the backend README.
+
+## Web dashboard release
+
+The same Docker service hosts the Flutter dashboard at /dashboard/ and redirects / there.
+API routes remain under /api/v1 and documentation stays at /docs. Web sign-in opens directly;
+admin accounts see moderation, accounts, orders, complaint replies and decision history.
+
+Build from repository root before committing a web release:
+
+```sh
+flutter build web --release --no-web-resources-cdn --base-href=/dashboard/ --dart-define=REBITE_API_URL=https://rebite-api.onrender.com/api/v1
+python3 scripts/package-web.py
+```
+
+`backend/public` is a generated, tracked release bundle so the free Render Docker builder
+only needs Node, not an additional Flutter SDK installation. Never copy environment files
+into this directory. Rebuild it whenever Flutter changes. Static assets use revalidation.
+
+Profile photos use private storage and only their owner can fetch them. Changing a password
+invalidates existing access and refresh sessions. Retired profile objects remain private;
+include them in the periodic orphan-storage cleanup noted above.
+
+Remaining external integrations: Google/Apple sign-in, email/SMS password recovery, and
+online card payments require configured providers. Cash and free donation orders work.

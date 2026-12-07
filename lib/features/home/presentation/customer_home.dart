@@ -1,3 +1,5 @@
+import '../../../app/app_dependencies.dart';
+import '../../profile/presentation/profile_screen.dart';
 import 'package:flutter/material.dart';
 import '../../../app/brand.dart';
 import '../../../shared/presentation/entrance_motion.dart';
@@ -84,77 +86,135 @@ class _CustomerHomeState extends State<CustomerHome> {
   });
   Future<void> details(HomeMeal meal) async {
     final left = meal.stock - (reserved[meal.id] ?? 0);
+    int quantity = 1;
+    String fulfillment = meal.fulfillment.contains('pickup')
+        ? 'pickup'
+        : 'delivery';
+    String address = '';
     final confirm = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (meal.imageBytes?.isNotEmpty == true)
-                Image.memory(
-                  meal.imageBytes!,
-                  height: 164,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (meal.imageBytes?.isNotEmpty == true)
+                  Image.memory(
+                    meal.imageBytes!,
                     height: 164,
-                    child: Icon(Icons.restaurant),
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      height: 164,
+                      child: Icon(Icons.restaurant),
+                    ),
+                  )
+                else if (meal.photo.isEmpty)
+                  const Icon(Icons.restaurant, size: 80)
+                else
+                  Image.asset(
+                    'assets/home/${meal.photo}.jpg',
+                    height: 150,
+                    fit: BoxFit.cover,
                   ),
-                )
-              else if (meal.photo.isEmpty)
-                const Icon(Icons.restaurant, size: 80)
-              else
-                Image.asset(
-                  'assets/home/${meal.photo}.jpg',
-                  height: 150,
-                  fit: BoxFit.cover,
+                Text(meal.title, style: Theme.of(ctx).textTheme.titleLarge),
+                Text(meal.restaurant.name),
+                Text('عنوان الاستلام: ${meal.pickup}'),
+                Row(
+                  children: [
+                    const Text('الكمية'),
+                    IconButton(
+                      onPressed: quantity > 1
+                          ? () => update(() => quantity--)
+                          : null,
+                      icon: const Icon(Icons.remove),
+                    ),
+                    Text('$quantity'),
+                    IconButton(
+                      onPressed: quantity < left
+                          ? () => update(() => quantity++)
+                          : null,
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
                 ),
-              Text(meal.title, style: Theme.of(ctx).textTheme.titleLarge),
-              Text(meal.restaurant.name),
-              if (!meal.fulfillment.contains('pickup'))
-                const Text(
-                  'هذه الوجبة للتوصيل فقط. الحجز من التطبيق يدعم الاستلام حالياً.',
+                DropdownButtonFormField<String>(
+                  initialValue: fulfillment,
+                  items: [
+                    for (final method in meal.fulfillment)
+                      DropdownMenuItem(
+                        value: method,
+                        child: Text(
+                          method == 'pickup'
+                              ? 'استلام من مقدم الطعام'
+                              : 'توصيل',
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => update(() => fulfillment = v!),
                 ),
-              Text('ميعاد الاستلام: ${meal.pickup}'),
-              Text('${meal.price} ج.م'),
-              Text(
-                live == null
-                    ? 'حجز تجريبي على هذا الجهاز فقط'
-                    : meal.donation
-                    ? 'تبرع مجاني'
-                    : 'الدفع نقداً عند الاستلام',
-              ),
-              FilledButton(
-                onPressed:
-                    left <= 0 ||
-                        !meal.available ||
-                        !meal.fulfillment.contains('pickup')
-                    ? null
-                    : () => Navigator.pop(ctx, true),
-                child: Text(
-                  left == 0
-                      ? 'نفدت الوجبة'
-                      : live == null
-                      ? 'تأكيد الحجز التجريبي'
-                      : 'تأكيد الحجز',
+                if (fulfillment == 'delivery')
+                  TextField(
+                    onChanged: (v) => update(() => address = v),
+                    maxLength: 1000,
+                    decoration: const InputDecoration(
+                      labelText: 'عنوان التوصيل بالتفصيل',
+                    ),
+                  ),
+                Text(
+                  'الإجمالي: ${(meal.price * quantity).toStringAsFixed(2)} ج.م',
                 ),
-              ),
-            ],
+                Text(
+                  live == null
+                      ? 'حجز تجريبي على هذا الجهاز فقط'
+                      : meal.donation
+                      ? 'تبرع مجاني'
+                      : 'الدفع نقداً عند الاستلام',
+                ),
+                FilledButton(
+                  onPressed:
+                      left <= 0 ||
+                          !meal.available ||
+                          (fulfillment == 'delivery' &&
+                              address.trim().length < 5)
+                      ? null
+                      : () => Navigator.pop(ctx, true),
+                  child: Text(
+                    left == 0
+                        ? 'نفدت الوجبة'
+                        : live == null
+                        ? 'تأكيد الحجز التجريبي'
+                        : 'تأكيد الحجز',
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
     if (confirm == true && mounted) {
       if (live != null) {
-        await perform(() => live!.reserve(meal));
+        await perform(
+          () => live!.reserve(
+            meal,
+            quantity: quantity,
+            fulfillment: fulfillment,
+            address: address,
+          ),
+        );
       } else {
         setState(
-          () => reserved.update(meal.id, (v) => v + 1, ifAbsent: () => 1),
+          () => reserved.update(
+            meal.id,
+            (v) => v + quantity,
+            ifAbsent: () => quantity,
+          ),
         );
       }
     }
@@ -338,7 +398,14 @@ class _CustomerHomeState extends State<CustomerHome> {
                                   ],
                                 ),
                               ),
-                              HomePhoto('avatar'),
+                              if (live != null &&
+                                  AppScope.of(context).profile != null)
+                                ProfileAvatar(
+                                  key: ValueKey(catalog),
+                                  repository: AppScope.of(context).profile!,
+                                )
+                              else
+                                const CircleAvatar(child: Icon(Icons.person)),
                             ],
                           ),
                         ] else
@@ -458,7 +525,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                             ListTile(
                               title: Text(order.title),
                               subtitle: Text(
-                                'الكمية ${order.quantity} · ${order.status} · ${order.total} ج.م',
+                                'الكمية ${order.quantity} · ${order.statusLabel} · ${order.total} ج.م',
                               ),
                               trailing:
                                   [
@@ -527,6 +594,22 @@ class _CustomerHomeState extends State<CustomerHome> {
                               live?.account?.email ?? 'بيانات محلية',
                             ),
                           ),
+                          if (live != null &&
+                              AppScope.of(context).profile != null)
+                            OutlinedButton(
+                              onPressed: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ProfileScreen(
+                                      repository: AppScope.of(context).profile!,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) reload();
+                              },
+                              child: const Text('تعديل الملف الشخصي'),
+                            ),
                           if (live != null)
                             OutlinedButton(
                               onPressed: logout,
